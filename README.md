@@ -28,82 +28,8 @@ already have a working Debian install on the device.
 
 ## Part 0 — Remove the boot splash screen (optional, do this first)
 
-Doing this *before* converting to Arch means you only need to boot into
-Debian's own USB installer once, while the eMMC still has a normal Debian
-root — no need to boot the USB again afterward.
-
-This edits the **signed kernel partition's embedded command line**, not a
-userland config file — Plymouth/the splash is invoked by the initramfs
-based on the `splash` kernel parameter baked into that partition.
-
-1. **Boot the Debian USB installer**, get to a root shell.
-
-2. **Install the vboot tools if missing:**
-   ```
-   sudo apt update
-   sudo apt install vboot-kernel-utils vboot-utils cgpt
-   ```
-
-3. **Find your kernel partitions:**
-   ```
-   sudo cgpt show /dev/mmcblk0
-   ```
-   Look for the partitions with `Type: ChromeOS kernel` (labeled e.g.
-   `KernelA` / `KernelB`). The one with the higher `priority=` and
-   `successful=1` is the active one — treat that as read-only/reference.
-   Partitions with `Type: Linux data` are your rootfs, **not** kernel
-   partitions — don't run `vbutil_kernel` against those.
-
-4. **Verify the active kernel partition parses correctly:**
-   ```
-   sudo vbutil_kernel --verify /dev/mmcblk0p1 --verbose
-   ```
-   (adjust `p1` to whichever partition number was the active `ChromeOS
-   kernel` from step 3). This should succeed with no errors before
-   proceeding.
-
-5. **Extract its current command line:**
-   ```
-   sudo vbutil_kernel --verify /dev/mmcblk0p1 --verbose 2>&1 | grep -A1 "Kernel config"
-   ```
-   Copy the full line into a file:
-   ```
-   sudo nano /tmp/newcmdline
-   ```
-   Remove **only** the word `splash` — leave `quiet` in place (removing
-   `quiet` too will expose the full raw kernel log instead of a clean boot).
-   Leave everything else (`cros_secure`, `root=`, `console=`, `KERNEL_HASH=`,
-   etc.) exactly as it was.
-
-6. **Back up the inactive kernel slot**, then repack it with the new
-   command line (repacking onto the *inactive* slot first means your
-   working kernel stays untouched as a fallback):
-   ```
-   sudo dd if=/dev/mmcblk0p2 of=/root/kernelB_backup.img
-
-   sudo vbutil_kernel --repack /dev/mmcblk0p2 \
-     --oldblob /dev/mmcblk0p1 \
-     --config /tmp/newcmdline \
-     --keyblock /usr/share/vboot/devkeys/kernel.keyblock \
-     --signprivate /usr/share/vboot/devkeys/kernel_data_key.vbprivk
-   ```
-   (`/usr/share/vboot/devkeys/` are the public ChromiumOS dev-mode signing
-   keys — standard and safe to use on a dev-mode device. If they're missing,
-   `sudo apt install --reinstall vboot-kernel-utils` should restore them.)
-
-7. **Tell depthcharge to try the new slot once:**
-   ```
-   sudo cgpt add -i 2 -P 15 -T 1 -S 0 /dev/mmcblk0
-   ```
-   This gives partition 2 higher priority than partition 1, with 1 try and
-   `successful=0`. If it boots fine, depthcharge marks it successful and
-   keeps using it. If it fails, the try count exhausts and it automatically
-   falls back to your untouched original kernel — no manual recovery needed.
-
-8. **Reboot and check:**
-   ```
-   sudo reboot
-   ```
+Edit `/boot/cmdline-custom` and remove `splash` from it,
+then execute `vtbuild` and reboot.
 
 ---
 
@@ -128,7 +54,7 @@ kernel params.
 ```
 sudo btrfs subvolume create /archroot
 cd /archroot
-sudo wget http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+sudo wget http://os.archlinuxarm.org/os/ArchLinuxARM-oak-latest.tar.gz
 sudo bsdtar -xpf ArchLinuxARM-aarch64-latest.tar.gz --numeric-owner
 sudo rm ArchLinuxARM-aarch64-latest.tar.gz
 ```
